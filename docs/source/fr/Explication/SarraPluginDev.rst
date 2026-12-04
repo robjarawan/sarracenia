@@ -773,8 +773,12 @@ pour des informations détaillées sur les signatures d’appel et les valeurs d
 | on_vip_change       | quand le noeud obtient (have_vip True) ou perd     |
 | (self,have_vip)     | (have_vip False) le vip.                           |
 |                     |                                                    |
+|                     | Un noeud qui démarre sans le vip reçoit            |
+|                     | on_vip_change(False) au premier passage, avant     |
+|                     | on_start.                                          |
+|                     |                                                    |
 |                     | gather.message s'en sert pour fermer ses           |
-|                     | abonnements quand le noeud est passif.             |
+|                     | abonnements quand le noeud est passif (sauf poll). |
 |                     |                                                    |
 |                     | valeur retourné ignoré                             |
 |                     |                                                    |

@@ -107,9 +107,9 @@ class Message(FlowCB):
                     c.close()
 
     def on_vip_change(self, have_vip) -> None:
-        """ when the node loses the vip, close the subscriptions so the broker
-            gives the prefetched messages to the node that has the vip.
-            gather() subscribes again when the vip comes back.
+        """ when the node loses the vip, close the subscriptions. With AMQP the broker
+            then requeues the messages this node had prefetched, for the node that has
+            the vip. gather() subscribes again when the vip comes back.
 
             A poll keeps its subscription while passive, to keep its duplicate
             cache up to date.

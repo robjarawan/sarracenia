@@ -802,8 +802,12 @@ for detailed information about call signatures and return values, etc...
 | on_vip_change       | when the node gains (have_vip True) or loses       |
 | (self,have_vip)     | (have_vip False) the vip.                          |
 |                     |                                                    |
+|                     | A node that starts without the vip gets            |
+|                     | on_vip_change(False) on its first pass, before     |
+|                     | on_start.                                          |
+|                     |                                                    |
 |                     | gather.message uses it to close its subscriptions  |
-|                     | while the node is passive.                         |
+|                     | while the node is passive (not in a poll).         |
 |                     |                                                    |
 |                     | return value ignored                               |
 |                     |                                                    |

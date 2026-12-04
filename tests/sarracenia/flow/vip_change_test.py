@@ -70,3 +70,29 @@ def test_crashing_plugin_does_not_stop_others(tmp_path):
     run_sequence(flow, [[]])
     bad.assert_called_once_with(False)
     flow.plugin.assert_called_once_with(False)
+
+
+def test_on_vip_change_is_registered_by_loadCallbacks():
+    """the entry point must be in flowcb.entry_points, or Flow never calls it."""
+    import sarracenia.flowcb
+    from unittest.mock import patch
+
+    class VipWatcher(sarracenia.flowcb.FlowCB):
+        def __init__(self):
+            self.seen = []
+
+        def on_vip_change(self, have_vip):
+            self.seen.append(have_vip)
+
+    plugin = VipWatcher()
+    flow = MagicMock()
+    flow.o.imports = []
+    flow.plugins = {e: [] for e in sarracenia.flowcb.entry_points}
+
+    with patch('sarracenia.flowcb.load_library', return_value=plugin):
+        assert Flow.loadCallbacks(flow, ['VipWatcher'])
+
+    assert flow.plugins['on_vip_change'] == [plugin.on_vip_change]
+    flow._logLevel_debug = False
+    Flow._runCallbacksVipChange(flow, False)
+    assert plugin.seen == [False]

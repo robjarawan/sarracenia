@@ -234,6 +234,12 @@ Autres entry_points, extraits de sarracenia/flowcb/__init__.py ::
 
     def on_stop(self):
 
+    def on_vip_change(self,have_vip):
+         called when the node gains (have_vip True) or loses (have_vip False) the vip.
+         Checked at the top of each pass, so a node that starts without the vip gets
+         on_vip_change(False) on its first pass, before on_start. A node that starts
+         with the vip gets no call.
+
 new_* Champs
 ------------
 

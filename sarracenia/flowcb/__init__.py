@@ -176,8 +176,13 @@ class FlowCB:
     def on_vip_change(self, have_vip) -> None::
 
          called when the node gains (have_vip True) or loses (have_vip False) the vip.
-         For example, gather.message closes its subscriptions when the vip is lost,
-         so that messages prefetched by the passive node go back to the queue.
+         Checked at the top of each pass, so a node that starts without the vip gets
+         on_vip_change(False) on its first pass, before on_start. A node that starts
+         with the vip gets no call.
+
+         gather.message closes its subscriptions when the vip is lost (except in a poll,
+         which keeps reading its own posts while passive), so that an AMQP broker requeues
+         the messages the passive node had prefetched.
 
     def poll(self) -> list::
 

@@ -770,6 +770,23 @@ pour des informations détaillées sur les signatures d’appel et les valeurs d
 |                     |valeur retourné ignoré                              |
 |                     |                                                    |
 +---------------------+----------------------------------------------------+
+| on_vip_change       | quand le noeud obtient (have_vip True) ou perd     |
+| (self,have_vip)     | (have_vip False) le vip.                           |
+|                     |                                                    |
+|                     | Supposer le vip au démarrage. Un noeud qui démarre |
+|                     | sans le vip reçoit on_vip_change(False) au premier |
+|                     | passage, juste après on_start.                     |
+|                     |                                                    |
+|                     | FlowCB tient self.has_vip à jour (True au          |
+|                     | démarrage). Une surcharge doit appeler             |
+|                     | super().on_vip_change(have_vip).                   |
+|                     |                                                    |
+|                     | gather.message s'en sert pour fermer ses           |
+|                     | abonnements quand le noeud est passif (sauf poll). |
+|                     |                                                    |
+|                     | valeur retourné ignoré                             |
+|                     |                                                    |
++---------------------+----------------------------------------------------+
 | poll(self)          | remplace la méthode d’interrogation (poll) intégrée|
 |                     | retourne une liste de messages.                    |
 +---------------------+----------------------------------------------------+

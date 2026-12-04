@@ -117,3 +117,55 @@ def test_gather_returns_messages_from_working_consumers():
     ok, messages = plugin.gather(100)
     assert ok is True
     assert len(messages) == 2
+
+
+def test_on_vip_change_lost_closes_consumers():
+    """#1833: a passive node must not keep its subscriptions, or it holds prefetched messages."""
+    plugin = make_gather_plugin()
+    plugin.o.component = 'subscribe'
+    consumers = [MagicMock(), MagicMock()]
+    plugin.consumers = list(consumers)
+
+    plugin.on_vip_change(False)
+
+    for c in consumers:
+        c.close.assert_called_once_with()
+    # the same objects stay, gather() reconnects them when the vip comes back
+    assert plugin.consumers == consumers
+
+
+def test_on_vip_change_gained_leaves_consumers():
+    plugin = make_gather_plugin()
+    plugin.o.component = 'subscribe'
+    c = MagicMock()
+    plugin.consumers = [c]
+
+    plugin.on_vip_change(True)
+
+    c.close.assert_not_called()
+
+
+def test_on_vip_change_poll_keeps_subscription():
+    """a passive poll keeps reading its own posts to keep the duplicate cache current."""
+    plugin = make_gather_plugin()
+    plugin.o.component = 'poll'
+    c = MagicMock()
+    plugin.consumers = [c]
+
+    plugin.on_vip_change(False)
+
+    c.close.assert_not_called()
+
+
+def test_on_vip_change_keeps_has_vip_current():
+    """#1833: FlowCB tracks the vip so plugins can read self.has_vip; the override must keep it."""
+    plugin = make_gather_plugin()
+    plugin.o.component = 'subscribe'
+    plugin.consumers = [MagicMock()]
+    assert plugin.has_vip is True
+
+    plugin.on_vip_change(False)
+    assert plugin.has_vip is False
+
+    plugin.on_vip_change(True)
+    assert plugin.has_vip is True

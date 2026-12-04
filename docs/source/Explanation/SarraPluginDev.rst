@@ -799,6 +799,23 @@ for detailed information about call signatures and return values, etc...
 |                     | return value ignored                               |
 |                     |                                                    |
 +---------------------+----------------------------------------------------+
+| on_vip_change       | when the node gains (have_vip True) or loses       |
+| (self,have_vip)     | (have_vip False) the vip.                          |
+|                     |                                                    |
+|                     | Assume the vip at start-up. A node that starts     |
+|                     | without it gets on_vip_change(False) on its first  |
+|                     | pass, just after on_start.                         |
+|                     |                                                    |
+|                     | FlowCB keeps self.has_vip current (True at         |
+|                     | start-up). An override should call                 |
+|                     | super().on_vip_change(have_vip).                   |
+|                     |                                                    |
+|                     | gather.message uses it to close its subscriptions  |
+|                     | while the node is passive (not in a poll).         |
+|                     |                                                    |
+|                     | return value ignored                               |
+|                     |                                                    |
++---------------------+----------------------------------------------------+
 | poll(self)          | replace the built-in poll method.                  |
 |                     | return a list of notification messages.            |
 +---------------------+----------------------------------------------------+

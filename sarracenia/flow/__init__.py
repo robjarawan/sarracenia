@@ -501,21 +501,37 @@ class Flow:
                         logger.error( f'flowCallback plugin {p}/ack crashed: {ex}' )
                         logger.debug( "details:", exc_info=True )
 
+    def _runCallbacksVipChange(self, have_vip: bool) -> None:
+        """ tell flowCallbacks that this node gained (True) or lost (False) the vip.
+        """
+        for p in self.plugins.get('on_vip_change', []):
+            if self._logLevel_debug:
+                p(have_vip)
+            else:
+                try:
+                    p(have_vip)
+                except Exception as ex:
+                    logger.error( f'flowCallback plugin {p}/on_vip_change crashed: {ex}' )
+                    logger.debug( "details:", exc_info=True )
+
     def _run_vip_update(self) -> bool:
 
         self.have_vip = self.has_vip()
-        if (self.o.component == 'poll') and not self.have_vip:
+        if not self.have_vip:
             if self.had_vip:
                 logger.info(f"now passive on vips {self.o.vip}" )
-                with open( self.o.novipFilename, 'w' ) as f:
-                    f.write(str(nowflt()) + '\n' )
+                if self.o.component == 'poll':
+                    with open( self.o.novipFilename, 'w' ) as f:
+                        f.write(str(nowflt()) + '\n' )
                 self.had_vip=False
+                self._runCallbacksVipChange(False)
         else:
             if not self.had_vip:
                 logger.info(f"now active on vip {self.have_vip}" )
                 self.had_vip=True
                 if os.path.exists( self.o.novipFilename ):
                     os.unlink( self.o.novipFilename )
+                self._runCallbacksVipChange(True)
 
     def run(self):
         """
@@ -578,12 +594,13 @@ class Flow:
                     logger.debug('starting last pass (without gather) through loop for cleanup.')
                     stopping = True
 
-            self._run_vip_update()
-
             if now > next_housekeeping or stopping:
                 next_housekeeping = self._runHousekeeping(now)
             elif now == start_time:
                 self.runCallbacksTime(f'on_start')
+
+            # after on_start, so plugins are set up before they hear about the vip.
+            self._run_vip_update()
 
             self.worklist.incoming = []
 

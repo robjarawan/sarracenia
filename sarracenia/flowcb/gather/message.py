@@ -106,6 +106,24 @@ class Message(FlowCB):
                 if hasattr(c,'close'):
                     c.close()
 
+    def on_vip_change(self, have_vip) -> None:
+        """ when the node loses the vip, close the subscriptions. With AMQP the broker
+            then requeues the messages this node had prefetched, for the node that has
+            the vip. gather() subscribes again when the vip comes back.
+
+            A poll keeps its subscription while passive, to keep its duplicate
+            cache up to date.
+        """
+        super().on_vip_change(have_vip)
+        if have_vip or self.o.component == 'poll':
+            return
+
+        if hasattr(self,'consumers'):
+            logger.info( f'no vip, closing {len(self.consumers)} subscriptions' )
+            for c in self.consumers:
+                if hasattr(c,'close'):
+                    c.close()
+
     def please_stop(self) -> None:
         """ pass stop request along to consumer Moth instance(s)
         """

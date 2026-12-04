@@ -14,7 +14,7 @@ entry_points = [
 
     'ack', 'after_accept', 'after_gather', 'after_post', 'after_work', 'destfn', 'do_poll', 
     'download', 'gather', 'metricsReport', 'on_cleanup', 'on_declare', 'on_features',
-    'on_housekeeping', 'on_sanity', 'on_start', 'on_stop', 
+    'on_housekeeping', 'on_sanity', 'on_start', 'on_stop', 'on_vip_change',
     'please_stop', 'poll', 'post', 'report', 'send', 
 
 ]
@@ -173,6 +173,22 @@ class FlowCB:
         
          what it says on the tin... clean up processing when stopping.         
 
+    def on_vip_change(self, have_vip) -> None::
+
+         called when the node gains (have_vip True) or loses (have_vip False) the vip.
+         Assume the node has the vip at start-up. A node that starts without the vip
+         gets on_vip_change(False) on its first pass, just after on_start. A node that
+         starts with it gets no call. (A poll restarted after an unclean stop starts
+         from its leftover .noVip file instead.)
+
+         FlowCB keeps self.has_vip up to date (True at start-up), so most plugins can
+         just read it. A plugin that implements on_vip_change should call
+         super().on_vip_change(have_vip) to keep self.has_vip current.
+
+         gather.message closes its subscriptions when the vip is lost (except in a poll,
+         which keeps reading its own posts while passive), so that an AMQP broker requeues
+         the messages the passive node had prefetched.
+
     def poll(self) -> list::
 
         Task: gather messages from a destination... return a list of messages.
@@ -210,6 +226,7 @@ class FlowCB:
     def __init__(self, options, class_logger=None):
         self.o = options
         self.stop_requested = False
+        self.has_vip = True
 
         if hasattr(self.o,'logFormat'):
             logging.basicConfig(format=self.o.logFormat,
@@ -225,6 +242,13 @@ class FlowCB:
            between naps if a stop has been requested.
         """
         self.stop_requested = True
+
+    def on_vip_change(self, have_vip) -> None:
+        """
+           keep self.has_vip current, so flow callbacks can read it instead of implementing
+           on_vip_change themselves.
+        """
+        self.has_vip = have_vip
 
 def load_library(factory_path, options):
     """

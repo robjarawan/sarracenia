@@ -770,6 +770,15 @@ pour des informations détaillées sur les signatures d’appel et les valeurs d
 |                     |valeur retourné ignoré                              |
 |                     |                                                    |
 +---------------------+----------------------------------------------------+
+| on_vip_change       | quand le noeud obtient (have_vip True) ou perd     |
+| (self,have_vip)     | (have_vip False) le vip.                           |
+|                     |                                                    |
+|                     | gather.message s'en sert pour fermer ses           |
+|                     | abonnements quand le noeud est passif.             |
+|                     |                                                    |
+|                     | valeur retourné ignoré                             |
+|                     |                                                    |
++---------------------+----------------------------------------------------+
 | poll(self)          | remplace la méthode d’interrogation (poll) intégrée|
 |                     | retourne une liste de messages.                    |
 +---------------------+----------------------------------------------------+

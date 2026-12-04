@@ -14,7 +14,7 @@ entry_points = [
 
     'ack', 'after_accept', 'after_gather', 'after_post', 'after_work', 'destfn', 'do_poll', 
     'download', 'gather', 'metricsReport', 'on_cleanup', 'on_declare', 'on_features',
-    'on_housekeeping', 'on_sanity', 'on_start', 'on_stop', 
+    'on_housekeeping', 'on_sanity', 'on_start', 'on_stop', 'on_vip_change',
     'please_stop', 'poll', 'post', 'report', 'send', 
 
 ]
@@ -172,6 +172,12 @@ class FlowCB:
     def on_stop(self) -> None::
         
          what it says on the tin... clean up processing when stopping.         
+
+    def on_vip_change(self, have_vip) -> None::
+
+         called when the node gains (have_vip True) or loses (have_vip False) the vip.
+         For example, gather.message closes its subscriptions when the vip is lost,
+         so that messages prefetched by the passive node go back to the queue.
 
     def poll(self) -> list::
 

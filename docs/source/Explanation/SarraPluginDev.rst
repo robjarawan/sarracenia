@@ -799,6 +799,15 @@ for detailed information about call signatures and return values, etc...
 |                     | return value ignored                               |
 |                     |                                                    |
 +---------------------+----------------------------------------------------+
+| on_vip_change       | when the node gains (have_vip True) or loses       |
+| (self,have_vip)     | (have_vip False) the vip.                          |
+|                     |                                                    |
+|                     | gather.message uses it to close its subscriptions  |
+|                     | while the node is passive.                         |
+|                     |                                                    |
+|                     | return value ignored                               |
+|                     |                                                    |
++---------------------+----------------------------------------------------+
 | poll(self)          | replace the built-in poll method.                  |
 |                     | return a list of notification messages.            |
 +---------------------+----------------------------------------------------+

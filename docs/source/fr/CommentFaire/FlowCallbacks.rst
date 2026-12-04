@@ -241,6 +241,10 @@ Autres entry_points, extraits de sarracenia/flowcb/__init__.py ::
          starts with it gets no call. (A poll restarted after an unclean stop starts
          from its leftover .noVip file instead.)
 
+         FlowCB keeps self.has_vip up to date (True at start-up), so most plugins can
+         just read it. A plugin that implements on_vip_change should call
+         super().on_vip_change(have_vip) to keep self.has_vip current.
+
 new_* Champs
 ------------
 

@@ -181,6 +181,10 @@ class FlowCB:
          starts with it gets no call. (A poll restarted after an unclean stop starts
          from its leftover .noVip file instead.)
 
+         FlowCB keeps self.has_vip up to date (True at start-up), so most plugins can
+         just read it. A plugin that implements on_vip_change should call
+         super().on_vip_change(have_vip) to keep self.has_vip current.
+
          gather.message closes its subscriptions when the vip is lost (except in a poll,
          which keeps reading its own posts while passive), so that an AMQP broker requeues
          the messages the passive node had prefetched.
@@ -222,6 +226,7 @@ class FlowCB:
     def __init__(self, options, class_logger=None):
         self.o = options
         self.stop_requested = False
+        self.has_vip = True
 
         if hasattr(self.o,'logFormat'):
             logging.basicConfig(format=self.o.logFormat,
@@ -237,6 +242,13 @@ class FlowCB:
            between naps if a stop has been requested.
         """
         self.stop_requested = True
+
+    def on_vip_change(self, have_vip) -> None:
+        """
+           keep self.has_vip current, so flow callbacks can read it instead of implementing
+           on_vip_change themselves.
+        """
+        self.has_vip = have_vip
 
 def load_library(factory_path, options):
     """

@@ -777,6 +777,10 @@ pour des informations détaillées sur les signatures d’appel et les valeurs d
 |                     | sans le vip reçoit on_vip_change(False) au premier |
 |                     | passage, juste après on_start.                     |
 |                     |                                                    |
+|                     | FlowCB tient self.has_vip à jour (True au          |
+|                     | démarrage). Une surcharge doit appeler             |
+|                     | super().on_vip_change(have_vip).                   |
+|                     |                                                    |
 |                     | gather.message s'en sert pour fermer ses           |
 |                     | abonnements quand le noeud est passif (sauf poll). |
 |                     |                                                    |

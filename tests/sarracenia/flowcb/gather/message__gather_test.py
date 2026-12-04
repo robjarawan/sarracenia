@@ -155,3 +155,17 @@ def test_on_vip_change_poll_keeps_subscription():
     plugin.on_vip_change(False)
 
     c.close.assert_not_called()
+
+
+def test_on_vip_change_keeps_has_vip_current():
+    """#1833: FlowCB tracks the vip so plugins can read self.has_vip; the override must keep it."""
+    plugin = make_gather_plugin()
+    plugin.o.component = 'subscribe'
+    plugin.consumers = [MagicMock()]
+    assert plugin.has_vip is True
+
+    plugin.on_vip_change(False)
+    assert plugin.has_vip is False
+
+    plugin.on_vip_change(True)
+    assert plugin.has_vip is True

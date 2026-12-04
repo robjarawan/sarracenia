@@ -806,6 +806,10 @@ for detailed information about call signatures and return values, etc...
 |                     | without it gets on_vip_change(False) on its first  |
 |                     | pass, just after on_start.                         |
 |                     |                                                    |
+|                     | FlowCB keeps self.has_vip current (True at         |
+|                     | start-up). An override should call                 |
+|                     | super().on_vip_change(have_vip).                   |
+|                     |                                                    |
 |                     | gather.message uses it to close its subscriptions  |
 |                     | while the node is passive (not in a poll).         |
 |                     |                                                    |

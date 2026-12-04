@@ -114,6 +114,7 @@ class Message(FlowCB):
             A poll keeps its subscription while passive, to keep its duplicate
             cache up to date.
         """
+        super().on_vip_change(have_vip)
         if have_vip or self.o.component == 'poll':
             return
 

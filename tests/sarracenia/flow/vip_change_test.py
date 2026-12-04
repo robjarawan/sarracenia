@@ -96,3 +96,25 @@ def test_on_vip_change_is_registered_by_loadCallbacks():
     flow._logLevel_debug = False
     Flow._runCallbacksVipChange(flow, False)
     assert plugin.seen == [False]
+
+
+def test_plain_flowcb_reads_has_vip():
+    """a plugin that does not implement on_vip_change can read self.has_vip (True at start-up)."""
+    import types
+    import sarracenia.flowcb
+    from unittest.mock import patch
+
+    plugin = sarracenia.flowcb.FlowCB(types.SimpleNamespace())
+    assert plugin.has_vip is True
+
+    flow = MagicMock()
+    flow.o.imports = []
+    flow.plugins = {e: [] for e in sarracenia.flowcb.entry_points}
+    with patch('sarracenia.flowcb.load_library', return_value=plugin):
+        assert Flow.loadCallbacks(flow, ['FlowCB'])
+
+    flow._logLevel_debug = False
+    Flow._runCallbacksVipChange(flow, False)
+    assert plugin.has_vip is False
+    Flow._runCallbacksVipChange(flow, True)
+    assert plugin.has_vip is True

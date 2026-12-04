@@ -249,9 +249,10 @@ Other entry_points, extracted from sarracenia/flowcb/__init__.py ::
 
     def on_vip_change(self,have_vip):
          called when the node gains (have_vip True) or loses (have_vip False) the vip.
-         Checked at the top of each pass, so a node that starts without the vip gets
-         on_vip_change(False) on its first pass, before on_start. A node that starts
-         with the vip gets no call.
+         Assume the node has the vip at start-up. A node that starts without the vip
+         gets on_vip_change(False) on its first pass, just after on_start. A node that
+         starts with it gets no call. (A poll restarted after an unclean stop starts
+         from its leftover .noVip file instead.)
 
     def poll(self):
         Task: build worklist.incoming, a form of gather()

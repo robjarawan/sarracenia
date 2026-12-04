@@ -594,12 +594,13 @@ class Flow:
                     logger.debug('starting last pass (without gather) through loop for cleanup.')
                     stopping = True
 
-            self._run_vip_update()
-
             if now > next_housekeeping or stopping:
                 next_housekeeping = self._runHousekeeping(now)
             elif now == start_time:
                 self.runCallbacksTime(f'on_start')
+
+            # after on_start, so plugins are set up before they hear about the vip.
+            self._run_vip_update()
 
             self.worklist.incoming = []
 

@@ -125,9 +125,10 @@ class sr_GlobalState:
         else:  # C components
             return 'sr3_' + c
 
-    def _launch_instance(self, component_path, c, cfg, i):
+    def _launch_instance(self, component_path, c, cfg, i) -> bool:
         """
           start up a instance process (always daemonish/background fire & forget type process.)
+          return True if the process was launched.
         """
 
         if cfg is None:
@@ -188,7 +189,7 @@ class sr_GlobalState:
         #print("launching +%s+  re-directed to: %s" % (cmd, lfn), flush=True)
         if self.options.dry_run:
             print( f"dry_run would launch: {cmd} >{lfn} 2>&1")
-            return
+            return False
 
         try:
             if self.configs[c][cfg]['options'].logStdout:
@@ -202,6 +203,8 @@ class sr_GlobalState:
             #print( f"launched: {cmd}" )
         except Exception as ex:
             print(f"failed to launch: {' '.join(cmd)} >{lfn} >2&1 (reason: {ex}) ")
+            return False
+        return True
 
     def save_procs(self, File="procs.json"):
         """
@@ -1399,8 +1402,8 @@ class sr_GlobalState:
                 continue
             if max_instance < i:
                 max_instance=i 
-            self._launch_instance(component_path, c, cfg, i)
-            launched.append(instance)
+            if self._launch_instance(component_path, c, cfg, i):
+                launched.append(instance)
         time.sleep(0.2+max_instance*0.1)
         return launched
         

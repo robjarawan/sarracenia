@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 import pytest
 import os
@@ -796,18 +796,59 @@ def test_sanity_backs_off_when_a_start_began_before_its_marker():
         sanity looks again after writing the marker and leaves it alone.
     """
     sr = make_start_sanity_sr("missing")
+    del sr.configs["flow"]["t"]["options"]
     sr.missing = [("flow", "t", 1)]
+    for name in ["_find_missing_instances", "_clean_missing_proc_state",
+                 "_read_states", "_resolve", "_read_procs"]:
+        setattr(sr, name, Mock())
+    calls = Mock()
 
     def start_in_progress():
         sr.flux = {"flow/t": "starting"}
-    sr._refresh_state = Mock(side_effect=start_in_progress)
-    sr._tag_sanity = Mock()
-    sr._start_missing = Mock()
+    calls._refresh_state.side_effect = start_in_progress
+    sr._refresh_state = calls._refresh_state
+    sr._tag_sanity = calls._tag_sanity
+    sr._start_missing = Mock(return_value=[])
+    sr._pid_file_count = Mock(return_value=1)
 
     sr.sanity()
 
     sr._start_missing.assert_not_called()
-    assert sr._tag_sanity.call_args_list[-1].kwargs == {"ending": True}
+    # the look has to come after the marker is written, or a start that
+    # checked just before it would still be missed
+    assert calls.mock_calls[:2] == [call._tag_sanity(ending=False), call._refresh_state()]
+    assert calls.mock_calls[-1] == call._tag_sanity(ending=True)
+
+
+def test_start_missing_returns_only_launched_instances():
+    """ sanity waits for the pid files of what _start_missing returns, so an
+        instance that failed to launch must not be in the list.
+    """
+    sr = make_start_sanity_sr("missing")
+    sr.filtered_configurations = ["flow/t", "flow/u"]
+    sr.configs["flow"]["u"] = dict(sr.configs["flow"]["t"])
+    sr.missing = [("flow", "t", 1), ("flow", "u", 1), ("flow", "other", 1)]
+    sr._launch_instance = Mock(side_effect=lambda path, c, cfg, i: cfg == "t")
+
+    with patch.object(sarracenia.sr.time, "sleep"):
+        launched = sr._start_missing()
+
+    assert launched == [("flow", "t", 1)]
+
+
+def test_refresh_state_reads_everything_init_reads():
+    sr = object.__new__(sarracenia.sr.sr_GlobalState)
+    sr.user_cache_dir = "/nonexistent-cache"
+    sr.invoking_directory = os.getcwd()
+    calls = Mock()
+    for name in ["_read_procs", "_read_states", "_read_logs", "_resolve",
+                 "_find_missing_instances"]:
+        setattr(sr, name, getattr(calls, name))
+
+    sr._refresh_state()
+
+    assert [c[0] for c in calls.mock_calls] == ["_read_procs", "_read_states",
+        "_read_logs", "_resolve", "_find_missing_instances"]
 
 
 def test_refresh_state_returns_to_invoking_directory(tmp_path, monkeypatch):

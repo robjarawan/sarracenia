@@ -611,6 +611,7 @@ class sr_GlobalState:
         self._read_logs()
         self._resolve()
         self._find_missing_instances()
+        os.chdir(self.invoking_directory)
 
     def _find_missing_instances_dir(self, dir, statehost=False):
         """ find processes which are no longer running, based on pidfiles in state, and procs.
@@ -1382,7 +1383,11 @@ class sr_GlobalState:
         os.chdir(self.invoking_directory)
 
     def _start_missing(self):
+        """ launch the instances in self.missing that belong to the filtered configurations,
+            and return the list of (component, config, instance number) launched.
+        """
         max_instance=0
+        launched=[]
         for instance in self.missing:
             if self.please_stop:
                 break
@@ -1395,7 +1400,9 @@ class sr_GlobalState:
             if max_instance < i:
                 max_instance=i 
             self._launch_instance(component_path, c, cfg, i)
+            launched.append(instance)
         time.sleep(0.2+max_instance*0.1)
+        return launched
         
 
     def _stop_signal(self, signum, stack):
@@ -2240,6 +2247,14 @@ class sr_GlobalState:
 
         self._tag_sanity(ending=False)
 
+        # an sr3 start that checked for the marker before it was written may be
+        # launching right now, so look again now that the marker is visible.
+        self._refresh_state()
+        if self.flux:
+            logging.warning( f"Not interfering with operations in progress: {sorted(self.flux)[:10]}" )
+            self._tag_sanity(ending=True)
+            return
+
         pcount = 0
         kill_hung=[]
         for f in self.filtered_configurations:
@@ -2280,11 +2295,11 @@ class sr_GlobalState:
             print(f'missing: {filtered_missing}')
             print('starting them up...')
             if not self.options.dry_run:
-                self._start_missing()
+                launched = self._start_missing()
                 # keep the sanitizing marker until the new instances have written
                 # their pid files, otherwise an sr3 start that waited on the marker
                 # still sees them as missing and launches them a second time.
-                self._wait_for_pid_files(filtered_missing)
+                self._wait_for_pid_files(launched)
         else:
             logger.info('no missing processes found')
 
@@ -2325,12 +2340,14 @@ class sr_GlobalState:
 
         self._tag_sanity(ending=True)
         
-    def _wait_for_pid_files(self, instances, timeout=60):
+    def _wait_for_pid_files(self, instances, timeout=30):
         """ wait until every configuration in instances, a list of
             (component, config, instance number), has as many pid files as it
             has instances, or until timeout seconds have passed.
         """
         pending = set( (c, cfg) for (c, cfg, i) in instances )
+        if pending:
+            logger.info( f"waiting for pid files of {len(pending)} configurations before ending sanity" )
         deadline = time.time() + timeout
         while pending and not self.please_stop:
             pending = set( (c, cfg) for (c, cfg) in pending
@@ -2365,21 +2382,25 @@ class sr_GlobalState:
             logging.error( f"{self.leftovers} configuration not found" )
             return
         
+        # sr3 sanity may have started instances since __init__ read the process
+        # table, so look again before deciding which configurations to launch.
+        # The last check for the marker comes after the last look, so a sanity
+        # that begins while we read is waited for too.
         count=0
-        while self._check_sanitizing():
-            if self.please_stop:
-                return
-            if count % 10 == 0:
-                logger.info( "sanitizing in progress, please wait." )
-            count += 1
-            time.sleep(1)
+        while True:
+            while self._check_sanitizing():
+                if self.please_stop:
+                    return
+                if count % 10 == 0:
+                    logger.info( "sanitizing in progress, please wait." )
+                count += 1
+                time.sleep(1)
+            self._refresh_state()
+            if not self._check_sanitizing():
+                break
  
         if count > 0:
             logger.info( "sanitize complete, proceeding with start" )
-
-        # sr3 sanity may have started instances since __init__ read the process
-        # table, so look again before deciding which configurations to launch.
-        self._refresh_state()
 
         # if any configs are disabled, don't start any
         if not self._action_all_configs:

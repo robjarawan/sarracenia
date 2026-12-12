@@ -597,6 +597,21 @@ class sr_GlobalState:
         self._read_metrics_dir(self.user_cache_dir)
         self._read_metrics_dir(self.user_cache_dir + os.sep + self.hostdir)
 
+    def _refresh_state(self):
+        """ re-read processes, state files and logs, and re-derive config status,
+            the same way __init__ does, for when another sr3 command may have
+            started or stopped instances in the meantime.
+        """
+        pf = self.user_cache_dir + os.sep + "procs.json"
+        if os.path.exists(pf):
+            self.read_proc_file(pf)
+        else:
+            self._read_procs()
+        self._read_states()
+        self._read_logs()
+        self._resolve()
+        self._find_missing_instances()
+
     def _find_missing_instances_dir(self, dir, statehost=False):
         """ find processes which are no longer running, based on pidfiles in state, and procs.
 
@@ -2266,6 +2281,10 @@ class sr_GlobalState:
             print('starting them up...')
             if not self.options.dry_run:
                 self._start_missing()
+                # keep the sanitizing marker until the new instances have written
+                # their pid files, otherwise an sr3 start that waited on the marker
+                # still sees them as missing and launches them a second time.
+                self._wait_for_pid_files(filtered_missing)
         else:
             logger.info('no missing processes found')
 
@@ -2306,6 +2325,23 @@ class sr_GlobalState:
 
         self._tag_sanity(ending=True)
         
+    def _wait_for_pid_files(self, instances, timeout=60):
+        """ wait until every configuration in instances, a list of
+            (component, config, instance number), has as many pid files as it
+            has instances, or until timeout seconds have passed.
+        """
+        pending = set( (c, cfg) for (c, cfg, i) in instances )
+        deadline = time.time() + timeout
+        while pending and not self.please_stop:
+            pending = set( (c, cfg) for (c, cfg) in pending
+                if self._pid_file_count(c, cfg) < self.configs[c][cfg]['instances'] )
+            if not pending:
+                return
+            if time.time() > deadline:
+                logger.warning( f"instances of {sorted(pending)} have not written pid files after {timeout} seconds" )
+                return
+            time.sleep(1)
+
     def _pid_file_count(self,c,cfg) -> int:
         # d = self.user_cache_dir 
         # if self.configs[c][cfg]['options'].statehost:
@@ -2340,6 +2376,10 @@ class sr_GlobalState:
  
         if count > 0:
             logger.info( "sanitize complete, proceeding with start" )
+
+        # sr3 sanity may have started instances since __init__ read the process
+        # table, so look again before deciding which configurations to launch.
+        self._refresh_state()
 
         # if any configs are disabled, don't start any
         if not self._action_all_configs:

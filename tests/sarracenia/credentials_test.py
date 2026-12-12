@@ -99,3 +99,52 @@ class Test_CredentialDbAdd:
         keys = list(db.credentials.keys())
         assert any('pass%23word' not in k and 'broker.example.com' in k for k in keys), \
             f"password not stripped from key, keys: {keys}"
+
+
+class Test_QueryAndPathDetection:
+    """Unencoded '?' or '/' in a password ends the host part early, like '#' (#989)."""
+
+    @pytest.mark.parametrize('line', [
+        'sftp://cis:Zq9?Secr3t@nail.example.com/',
+        'sftp://cis:Zq9/Secr3t@nail.example.com/',
+        'amqps://user:Zq9?Sec/r3t@broker.example.com/',
+    ])
+    def test_unencoded_delimiter_detected(self, caplog, line):
+        """'?' or '/' in the password is reported, redacted, and not added."""
+        import logging
+        db = CredentialDB()
+        with caplog.at_level(logging.ERROR, logger='sarracenia.config.credentials'):
+            db._parse(line)
+        messages = [r.getMessage() for r in caplog.records]
+        assert any('password likely contains' in m for m in messages), messages
+        assert all('Secr3t' not in m and 'Zq9' not in m for m in messages), messages
+        assert len(db.credentials) == 0
+
+    @pytest.mark.parametrize('line, password', [
+        ('sftp://cis:pass%3Fword@nail.example.com/', 'pass?word'),
+        ('sftp://cis:pass%2Fword@nail.example.com/', 'pass/word'),
+    ])
+    def test_encoded_delimiter_works(self, caplog, line, password):
+        """Percent-encoded '?' and '/' parse and are found by user and host."""
+        import logging
+        db = CredentialDB()
+        with caplog.at_level(logging.ERROR, logger='sarracenia.config.credentials'):
+            db._parse(line)
+        assert not any('password likely contains' in r.getMessage() for r in caplog.records)
+        ok, details = db.get('sftp://cis@nail.example.com/')
+        assert ok
+        assert details.url.password == password
+
+    @pytest.mark.parametrize('line', [
+        'amqps://user:plainpass@broker.example.com:5671/vhost',
+        'https://data.example.com:8443/path/a@b',
+        'https://data.example.com/path?x=a@b',
+        'https://data.example.com:8443/path?x=a@b',
+    ])
+    def test_valid_urls_not_flagged(self, caplog, line):
+        """A port, or '@' after a real host, is not mistaken for a broken password."""
+        import logging
+        db = CredentialDB()
+        with caplog.at_level(logging.ERROR, logger='sarracenia.config.credentials'):
+            db._parse(line)
+        assert not any('password likely contains' in r.getMessage() for r in caplog.records)

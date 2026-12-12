@@ -86,6 +86,26 @@ def _urlparse(urlstr: str) -> UrlParseResult:
     return UrlParseResult(pr.scheme, pr.netloc, pr.path, pr.params, pr.query, pr.fragment)
 
 
+def _userinfo_split_early(url) -> bool:
+    """True when an unencoded '#', '?' or '/' cut the userinfo off from its host.
+
+    The '@' that should be in the netloc ends up in the fragment, query or path.
+    The fragment check is the one #989 added. For the query and path, the netloc
+    must also look like user:password and not host:port, so valid URLs such as
+    'https://host:8443/a@b' or 'https://host/p?x=a@b' are not flagged. A password
+    made only of digits before the '?' or '/' looks like a port and is not caught.
+    """
+    if '@' in url.netloc:
+        return False
+    if '@' in url.fragment:
+        return True
+    if '@' not in url.query and '@' not in url.path:
+        return False
+    if ':' not in url.netloc:
+        return False
+    return not url.netloc.rsplit(':', 1)[1].isdigit()
+
+
 class Credential:
     r"""
 
@@ -393,17 +413,17 @@ class CredentialDB:
             urlstr = parts[0]
             url = _urlparse(urlstr)
 
-            # Detect credentials broken by unencoded '#' in password/username.
-            # urlparse treats '#' as a fragment delimiter, so 'user:pass#word@host'
-            # is parsed as netloc='user:pass' and fragment='word@host/'.
-            # The '@' that separates userinfo from host ends up in the fragment
-            # instead of netloc -- that is the reliable symptom.
-            # Use %23 in credentials.conf to encode '#'.
-            if url.fragment and '@' in url.fragment and '@' not in url.netloc:
+            # Detect credentials broken by an unencoded '#', '?' or '/' in the
+            # password/username. urlparse ends the host part at the first of
+            # these, so 'user:pass?word@host' is parsed as netloc='user:pass' and
+            # query='word@host/'. The '@' that separates userinfo from host ends
+            # up after the netloc instead of in it -- that is the reliable symptom.
+            if _userinfo_split_early(url):
                 logger.error(
-                    "credential URL appears malformed -- the password likely contains '#' "
-                    "which is a URL fragment delimiter. Replace '#' with '%%23' in credentials.conf. "
-                    "Other special characters: '@' -> '%%40', ':' -> '%%3a', '/' -> '%%2f'. "
+                    "credential URL appears malformed -- the password likely contains '#', '?' "
+                    "or '/', which end the host part of a URL. Encode them in credentials.conf: "
+                    "'#' -> '%%23', '?' -> '%%3f', '/' -> '%%2f'. "
+                    "Other special characters: '@' -> '%%40', ':' -> '%%3a'. "
                     "Offending line: %s", _REDACT_RE.sub(r'\1<secret>\2', urlstr))
                 return
 

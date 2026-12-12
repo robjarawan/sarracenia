@@ -105,8 +105,8 @@ class Test_QueryAndPathDetection:
     """Unencoded '?' or '/' in a password ends the host part early, like '#' (#989)."""
 
     @pytest.mark.parametrize('line', [
-        'sftp://cis:Zq9?Secr3t@nail.example.com/',
-        'sftp://cis:Zq9/Secr3t@nail.example.com/',
+        'sftp://demo:Zq9?Secr3t@sftp.example.com/',
+        'sftp://demo:Zq9/Secr3t@sftp.example.com/',
         'amqps://user:Zq9?Sec/r3t@broker.example.com/',
     ])
     def test_unencoded_delimiter_detected(self, caplog, line):
@@ -121,8 +121,8 @@ class Test_QueryAndPathDetection:
         assert len(db.credentials) == 0
 
     @pytest.mark.parametrize('line, password', [
-        ('sftp://cis:pass%3Fword@nail.example.com/', 'pass?word'),
-        ('sftp://cis:pass%2Fword@nail.example.com/', 'pass/word'),
+        ('sftp://demo:pass%3Fword@sftp.example.com/', 'pass?word'),
+        ('sftp://demo:pass%2Fword@sftp.example.com/', 'pass/word'),
     ])
     def test_encoded_delimiter_works(self, caplog, line, password):
         """Percent-encoded '?' and '/' parse and are found by user and host."""
@@ -131,7 +131,7 @@ class Test_QueryAndPathDetection:
         with caplog.at_level(logging.ERROR, logger='sarracenia.config.credentials'):
             db._parse(line)
         assert not any('password likely contains' in r.getMessage() for r in caplog.records)
-        ok, details = db.get('sftp://cis@nail.example.com/')
+        ok, details = db.get('sftp://demo@sftp.example.com/')
         assert ok
         assert details.url.password == password
 

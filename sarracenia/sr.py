@@ -2249,13 +2249,19 @@ class sr_GlobalState:
             return
 
         self._tag_sanity(ending=False)
+        try:
+            self._sanity_with_marker()
+        finally:
+            self._tag_sanity(ending=True)
 
+    def _sanity_with_marker(self):
+        """ the part of sanity that runs while the sanitizing marker is there.
+        """
         # an sr3 start that checked for the marker before it was written may be
         # launching right now, so look again now that the marker is visible.
         self._refresh_state()
         if self.flux:
             logging.warning( f"Not interfering with operations in progress: {sorted(self.flux)[:10]}" )
-            self._tag_sanity(ending=True)
             return
 
         pcount = 0
@@ -2341,13 +2347,17 @@ class sr_GlobalState:
                 del flow
                 flow=None
 
-        self._tag_sanity(ending=True)
-        
-    def _wait_for_pid_files(self, instances, timeout=30):
+
+    def _wait_for_pid_files(self, instances, timeout=None):
         """ wait until every configuration in instances, a list of
             (component, config, instance number), has as many pid files as it
             has instances, or until timeout seconds have passed.
         """
+        if timeout is None:
+            # instances launched together share the CPU, so on a small node
+            # none of them is up before all of them are: allow for each one,
+            # but stay under the usual two minute sanity cron interval.
+            timeout = min(30 + len(instances), 90)
         pending = set( (c, cfg) for (c, cfg, i) in instances )
         if pending:
             logger.info( f"waiting for pid files of {len(pending)} configurations before ending sanity" )

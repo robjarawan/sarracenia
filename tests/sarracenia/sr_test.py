@@ -1,7 +1,8 @@
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call, patch
 
 import pytest
+import os
 import sys
 import copy
 
@@ -680,6 +681,289 @@ def test_enable_and_disable_use_statehost_directory(tmp_path):
     marker = state_dir / "disabled"
     assert marker.exists()
     assert marker.read_text()
+
+
+# =========================================================================== #
+# ======= start() and sanity() running at the same time (start/sanity) ====== #
+# =========================================================================== #
+
+def make_start_sanity_sr(status):
+    sr = object.__new__(sarracenia.sr.sr_GlobalState)
+    sr.leftovers = []
+    sr._action_all_configs = True
+    sr.filtered_configurations = ["flow/t"]
+    sr.please_stop = False
+    sr.options = SimpleNamespace(dry_run=False)
+    sr.configs = {"flow": {"t": {"status": status, "instances": 1,
+                                 "options": SimpleNamespace(instances=1)}}}
+    sr.states = {"flow": {"t": {"instance_pids": {}}}}
+    sr.flux = {}
+    sr.strays = {}
+    sr.missing = []
+    sr._find_component_path = Mock(return_value="instance.py")
+    sr._tag_progress = Mock(return_value=True)
+    sr._launch_instance = Mock()
+    return sr
+
+
+def test_start_rereads_state_after_waiting_for_sanity(monkeypatch):
+    """ sr3 start read the config as stopped in __init__, then waited while
+        sr3 sanity started it. It has to look again instead of launching a
+        second copy.
+    """
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("stopped")
+    sr._check_sanitizing = Mock(side_effect=[True, False, False])
+    sr._pid_file_count = Mock(return_value=1)
+
+    def sanity_started_it():
+        sr.configs["flow"]["t"]["status"] = "running"
+    sr._refresh_state = Mock(side_effect=sanity_started_it)
+
+    sr.start()
+
+    sr._launch_instance.assert_not_called()
+    sr._refresh_state.assert_called_once()
+
+
+def test_start_launches_configuration_still_stopped_after_reread(monkeypatch):
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("stopped")
+    sr._check_sanitizing = Mock(return_value=False)
+    sr._pid_file_count = Mock(return_value=1)
+    sr._refresh_state = Mock()
+
+    sr.start()
+
+    sr._launch_instance.assert_called_once_with("instance.py", "flow", "t", 1)
+
+
+def test_start_waits_for_sanity_that_begins_while_it_rereads(monkeypatch):
+    """ no marker when start first looked, but sanity wrote it while start was
+        reading the process table. start has to wait for it and look again.
+    """
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("stopped")
+    sr._check_sanitizing = Mock(side_effect=[False, True, False, False])
+    sr._pid_file_count = Mock(return_value=1)
+    looks = []
+
+    def look():
+        looks.append(1)
+        if len(looks) == 2:
+            sr.configs["flow"]["t"]["status"] = "running"
+    sr._refresh_state = Mock(side_effect=look)
+
+    sr.start()
+
+    assert len(looks) == 2
+    sr._launch_instance.assert_not_called()
+
+
+def test_sanity_keeps_marker_until_started_instances_write_pid_files(monkeypatch):
+    """ the sanitizing marker is what makes sr3 start wait, so it can only be
+        removed once the instances sanity started can be seen as running.
+    """
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("missing")
+    # without options, sanity skips the on_sanity callbacks of the config
+    del sr.configs["flow"]["t"]["options"]
+    sr.missing = [("flow", "t", 1)]
+    for name in ["_find_missing_instances", "_clean_missing_proc_state",
+                 "_read_states", "_resolve", "_read_procs", "_refresh_state"]:
+        setattr(sr, name, Mock())
+    pid_files = {"count": 0}
+    sr._start_missing = Mock(return_value=[("flow", "t", 1)])
+    # the new instance writes its pid file a few polls after it is launched
+    def count_pid_files(c, cfg):
+        pid_files["count"] += 1
+        return 1 if pid_files["count"] > 3 else 0
+    sr._pid_file_count = Mock(side_effect=count_pid_files)
+    marker_removed_with = []
+    def tag_sanity(ending):
+        if ending:
+            marker_removed_with.append(sr._pid_file_count("flow", "t"))
+    sr._tag_sanity = Mock(side_effect=tag_sanity)
+
+    sr.sanity()
+
+    sr._start_missing.assert_called_once()
+    assert marker_removed_with == [1]
+
+
+def test_sanity_backs_off_when_a_start_began_before_its_marker():
+    """ start checked for the marker before sanity wrote it and is launching.
+        sanity looks again after writing the marker and leaves it alone.
+    """
+    sr = make_start_sanity_sr("missing")
+    del sr.configs["flow"]["t"]["options"]
+    sr.missing = [("flow", "t", 1)]
+    for name in ["_find_missing_instances", "_clean_missing_proc_state",
+                 "_read_states", "_resolve", "_read_procs"]:
+        setattr(sr, name, Mock())
+    calls = Mock()
+
+    def start_in_progress():
+        sr.flux = {"flow/t": "starting"}
+    calls._refresh_state.side_effect = start_in_progress
+    sr._refresh_state = calls._refresh_state
+    sr._tag_sanity = calls._tag_sanity
+    sr._start_missing = Mock(return_value=[])
+    sr._pid_file_count = Mock(return_value=1)
+
+    sr.sanity()
+
+    sr._start_missing.assert_not_called()
+    # the look has to come after the marker is written, or a start that
+    # checked just before it would still be missed
+    assert calls.mock_calls[:2] == [call._tag_sanity(ending=False), call._refresh_state()]
+    assert calls.mock_calls[-1] == call._tag_sanity(ending=True)
+
+
+def test_start_missing_returns_only_launched_instances():
+    """ sanity waits for the pid files of what _start_missing returns, so an
+        instance that failed to launch must not be in the list.
+    """
+    sr = make_start_sanity_sr("missing")
+    sr.filtered_configurations = ["flow/t", "flow/u"]
+    sr.configs["flow"]["u"] = dict(sr.configs["flow"]["t"])
+    sr.missing = [("flow", "t", 1), ("flow", "u", 1), ("flow", "other", 1)]
+    sr._launch_instance = Mock(side_effect=lambda path, c, cfg, i: cfg == "t")
+
+    with patch.object(sarracenia.sr.time, "sleep"):
+        launched = sr._start_missing()
+
+    assert launched == [("flow", "t", 1)]
+
+
+def test_refresh_state_reads_everything_init_reads():
+    sr = object.__new__(sarracenia.sr.sr_GlobalState)
+    sr.user_cache_dir = "/nonexistent-cache"
+    sr.invoking_directory = os.getcwd()
+    calls = Mock()
+    for name in ["_read_procs", "_read_states", "_read_logs", "_resolve",
+                 "_find_missing_instances"]:
+        setattr(sr, name, getattr(calls, name))
+
+    sr._refresh_state()
+
+    assert [c[0] for c in calls.mock_calls] == ["_read_procs", "_read_states",
+        "_read_logs", "_resolve", "_find_missing_instances"]
+
+
+def test_refresh_state_returns_to_invoking_directory(tmp_path, monkeypatch):
+    sr = object.__new__(sarracenia.sr.sr_GlobalState)
+    sr.user_cache_dir = str(tmp_path / "cache")
+    sr.invoking_directory = str(tmp_path)
+    os.makedirs(sr.user_cache_dir)
+    monkeypatch.chdir(tmp_path)
+    for name in ["_read_procs", "_read_logs", "_resolve", "_find_missing_instances"]:
+        setattr(sr, name, Mock())
+    # the state readers leave the process in the cache directory
+    sr._read_states = Mock(side_effect=lambda: os.chdir(sr.user_cache_dir))
+
+    sr._refresh_state()
+
+    assert os.getcwd() == str(tmp_path)
+
+
+def test_wait_for_pid_files_gives_up_after_timeout(monkeypatch):
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(sarracenia.sr.time, "time", lambda: clock["now"])
+    def sleep(s):
+        clock["now"] += s
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", sleep)
+    sr = make_start_sanity_sr("missing")
+    sr._pid_file_count = Mock(return_value=0)
+
+    sr._wait_for_pid_files([("flow", "t", 1)], timeout=30)
+
+    assert 30 <= clock["now"] - 1000.0 <= 32
+
+
+def test_launch_instance_reports_whether_it_launched(tmp_path, monkeypatch):
+    """ sanity only waits for pid files of instances this says were launched. """
+    sr = make_start_sanity_sr("missing")
+    del sr._launch_instance
+    sr.user_cache_dir = str(tmp_path)
+    sr.configs["flow"]["t"]["options"] = SimpleNamespace(
+        instances=1, logStdout=False, statehost=False)
+    monkeypatch.setattr(sarracenia.sr.sys, "argv", ["sr3", "sanity"])
+    with patch.object(sarracenia.sr.subprocess, "Popen") as popen:
+        assert sr._launch_instance("/x/sr_flow.py", "flow", "t", 1) is True
+        popen.side_effect = OSError("cannot execute")
+        assert sr._launch_instance("/x/sr_flow.py", "flow", "t", 1) is False
+
+
+def test_sanity_removes_marker_when_reread_fails():
+    """ start and stop wait on the marker with no timeout, so an error while
+        sanity holds it must not leave it behind.
+    """
+    sr = make_start_sanity_sr("missing")
+    sr._refresh_state = Mock(side_effect=FileNotFoundError("log rotated away"))
+    sr._tag_sanity = Mock()
+    with pytest.raises(FileNotFoundError):
+        sr.sanity()
+    assert sr._tag_sanity.mock_calls == [call(ending=False), call(ending=True)]
+
+
+def test_wait_for_pid_files_waits_longer_for_a_mass_relaunch(monkeypatch, caplog):
+    """ instances launched together share the CPU: on one CPU, 60 of them
+        write no pid file for about 45 s, then all of them at once.
+    """
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(sarracenia.sr.time, "time", lambda: clock["now"])
+    def sleep(s):
+        clock["now"] += s
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", sleep)
+    sr = make_start_sanity_sr("missing")
+    names = ["t%02d" % n for n in range(60)]
+    sr.configs = {"flow": {n: {"instances": 1} for n in names}}
+    sr._pid_file_count = Mock(
+        side_effect=lambda c, cfg: 1 if clock["now"] - 1000.0 >= 45 else 0)
+
+    sr._wait_for_pid_files([("flow", n, 1) for n in names])
+
+    assert clock["now"] - 1000.0 >= 45
+    assert "have not written pid files" not in caplog.text
+
+
+def test_wait_for_pid_files_waits_for_every_instance(monkeypatch):
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("missing")
+    sr.configs["flow"]["t"]["instances"] = 2
+    sr._pid_file_count = Mock(side_effect=[1, 1, 2])
+    sr._wait_for_pid_files([("flow", "t", 1), ("flow", "t", 2)])
+    assert sr._pid_file_count.call_count == 3
+
+
+def test_wait_for_pid_files_stops_when_asked(monkeypatch):
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("missing")
+    sr.please_stop = True
+    sr._pid_file_count = Mock(return_value=0)
+    sr._wait_for_pid_files([("flow", "t", 1)])
+    sr._pid_file_count.assert_not_called()
+
+
+def test_wait_for_pid_files_gives_up_before_the_next_sanity(monkeypatch):
+    """ instances that never write a pid file must not hold the marker into
+        the next */2 cron sanity run.
+    """
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(sarracenia.sr.time, "time", lambda: clock["now"])
+    def sleep(s):
+        clock["now"] += s
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", sleep)
+    sr = make_start_sanity_sr("missing")
+    names = ["t%03d" % n for n in range(300)]
+    sr.configs = {"flow": {n: {"instances": 1} for n in names}}
+    sr._pid_file_count = Mock(return_value=0)
+
+    sr._wait_for_pid_files([("flow", n, 1) for n in names])
+
+    assert clock["now"] - 1000.0 <= 92
+
 
 # =========================================================================== #
 # ============================== End of Tests =============================== #

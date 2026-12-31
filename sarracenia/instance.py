@@ -41,6 +41,19 @@ class RedirectedTimedRotatingFileHandler(logging.handlers.TimedRotatingFileHandl
             os.dup2(self.stream.fileno(), 2)
 
 
+def remove_own_pid_file(pidfilename):
+    """ called when an instance exits. Another copy of the same instance may have
+        written its pid since, so only remove the file if it still holds ours.
+    """
+    try:
+        with open(pidfilename) as pfn:
+            is_ours = pfn.read().strip() == str(os.getpid())
+        if is_ours:
+            os.unlink(pidfilename)
+    except FileNotFoundError:
+        pass
+
+
 class instance:
     """
        Process management for a single flow instance.
@@ -273,8 +286,7 @@ class instance:
 
         self.running_instance.run()
 
-        if os.path.isfile(pidfilename):
-            os.unlink(pidfilename)
+        remove_own_pid_file(pidfilename)
         sys.exit(0)
 
 

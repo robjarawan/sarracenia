@@ -2532,6 +2532,8 @@ class sr_GlobalState:
 
         if count > 0:
             logger.info( "sanitize complete, proceeding with stop" )
+            # sanity may have started instances since this command read the processes.
+            self._refresh_state()
 
         self._clean_missing_proc_state()
 

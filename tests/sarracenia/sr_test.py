@@ -968,3 +968,36 @@ def test_wait_for_pid_files_gives_up_before_the_next_sanity(monkeypatch):
 # =========================================================================== #
 # ============================== End of Tests =============================== #
 # =========================================================================== #
+
+
+def test_stop_rereads_state_after_waiting_for_sanity(monkeypatch):
+    """ sr3 stop read an empty process table, then waited while sanity started
+        the config. It has to look again, or it says "already stopped", removes
+        the new pid files and leaves the instances running.
+    """
+    monkeypatch.setattr(sarracenia.sr.time, "sleep", lambda s: None)
+    sr = make_start_sanity_sr("missing")
+    sr.options.dangerWillRobinson = 0
+    sr.status_active = ["running"]
+    sr.procs = {}
+    sr._check_sanitizing = Mock(side_effect=[True, False])
+    sr._cfg_running_foreground = Mock(return_value=False)
+    for name in ["_clean_missing_proc_state", "_find_missing_instances",
+                 "_read_states", "_resolve"]:
+        setattr(sr, name, Mock())
+
+    def sanity_started_it():
+        sr.procs = {4242: {"claimed": True, "create_time": 0, "cmdline": []}}
+        sr.states["flow"]["t"]["instance_pids"] = {1: 4242}
+        sr.configs["flow"]["t"]["status"] = "running"
+    sr._refresh_state = Mock(side_effect=sanity_started_it)
+
+    def stopped():
+        sr.procs = {}
+        sr.states["flow"]["t"]["instance_pids"] = {}
+    sr._read_procs = Mock(side_effect=stopped)
+
+    with patch.object(sarracenia.sr, "signal_pid") as signal_pid:
+        assert sr.stop() == 0
+
+    signal_pid.assert_called_once_with(4242, sarracenia.sr.signal.SIGTERM)

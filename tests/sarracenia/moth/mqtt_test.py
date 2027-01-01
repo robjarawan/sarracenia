@@ -206,7 +206,7 @@ def test_sub_on_connect_does_not_track_failed_unsubscribe():
 
 
 def run_getCleanUp(**options):
-    """Run getCleanUp with a fake client, return the sessions it asked the broker to expire."""
+    """Run getCleanUp with a fake client, return the connections it made to drop sessions."""
     subscriber = make_mqtt_userdata()
     subscriber._stop_requested = False
     subscriber.o['subscriptions'][0]['queue']['name'] = 'q_test'
@@ -214,13 +214,13 @@ def run_getCleanUp(**options):
     # the Moth constructor always fills in the class defaults, including 'no'.
     subscriber.o = {'dry_run': False, **sarracenia.moth.mqtt.default_options, **subscriber.o, **options}
     subscriber._MQTT__sslClientSetup = lambda client: 1883
-    expired = []
+    dropped = []
 
     def client_setup(client_id):
         client = MagicMock()
 
         def connect(host, port, clean_start, properties):
-            expired.append((client_id, properties.SessionExpiryInterval))
+            dropped.append((client_id, clean_start, properties.SessionExpiryInterval))
             subscriber.connect_in_progress = False
 
         client.connect.side_effect = connect
@@ -228,11 +228,11 @@ def run_getCleanUp(**options):
 
     subscriber._MQTT__clientSetup = client_setup
     sarracenia.moth.mqtt.MQTT.getCleanUp(subscriber)
-    return expired
+    return dropped
 
 
-def test_getCleanUp_expires_session_of_each_instance():
-    assert run_getCleanUp(instances=2) == [('q_test_i01', 1), ('q_test_i02', 1)]
+def test_getCleanUp_drops_session_of_each_instance_at_once():
+    assert run_getCleanUp(instances=2) == [('q_test_i01', True, 0), ('q_test_i02', True, 0)]
 
 
 def test_getCleanUp_dry_run_keeps_sessions():

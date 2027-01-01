@@ -604,9 +604,10 @@ class MQTT(Moth):
             self.client.disconnect()
             self.client.loop_stop()
 
-        # there is no request to delete a session, so reconnect to it with a short expiry.
+        # there is no request to delete a session. Connecting with clean_start discards the old one right away,
+        # and the new one ends on disconnect. With a delay, clean-restart would resume the old session.
         props = Properties(PacketTypes.CONNECT)
-        props.SessionExpiryInterval = 1
+        props.SessionExpiryInterval = 0
         try:
             for i in range(1,self.o.get('instances',1)+1):
                 icid= queue['name'] + "_i%02d" % i
@@ -616,7 +617,7 @@ class MQTT(Moth):
                 logger.info( f"cleanup session {icid}" )
                 myclient = self.__clientSetup( icid )
                 myclient.connect( broker.url.hostname, port=self.__sslClientSetup(myclient), \
-                   clean_start=False, properties=props )
+                   clean_start=True, properties=props )
                 while self.connect_in_progress:
                     myclient.loop(0.1)
                     if self._stop_requested:

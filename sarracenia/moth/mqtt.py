@@ -588,6 +588,9 @@ class MQTT(Moth):
         pass
 
     def getCleanUp(self):
+        """
+           remove the sessions of all instances from the broker, along with their subscriptions and queued messages.
+        """
 
         if not 'subscriptions' in self.o:
             return
@@ -596,11 +599,20 @@ class MQTT(Moth):
         queue=s['queue']
         broker=s['broker']
 
-        if not ('no' in self.o):
-            props = Properties(PacketTypes.CONNECT)
-            props.SessionExpiryInterval = 1
-            for i in range(1,self.o['instances']+1):
+        # disconnect first: this client can have the same id as one of the sessions to remove.
+        if hasattr(self, 'client'):
+            self.client.disconnect()
+            self.client.loop_stop()
+
+        # there is no request to delete a session, so reconnect to it with a short expiry.
+        props = Properties(PacketTypes.CONNECT)
+        props.SessionExpiryInterval = 1
+        try:
+            for i in range(1,self.o.get('instances',1)+1):
                 icid= queue['name'] + "_i%02d" % i
+                if self.o['dry_run']:
+                    logger.info( f"cleanup session (dry run) {icid}" )
+                    continue
                 logger.info( f"cleanup session {icid}" )
                 myclient = self.__clientSetup( icid )
                 myclient.connect( broker.url.hostname, port=self.__sslClientSetup(myclient), \
@@ -611,10 +623,9 @@ class MQTT(Moth):
                        break
                 myclient.disconnect()
                 logger.info( f"instance deletion for {i:02d} done" )
-
-        if hasattr(self, 'client'):
-            self.client.disconnect()
-            self.client.loop_stop()
+        except Exception as err:
+            logger.error( f"failed to clean up sessions on {str(broker)} with {err}" )
+            logger.debug('Exception details: ', exc_info=True)
 
     def _msgDecode(self, mqttMessage) -> sarracenia.Message:
         """
